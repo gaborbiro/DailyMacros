@@ -1,13 +1,11 @@
 package dev.gaborbiro.dailymacros.features.modal.usecase
 
 import dev.gaborbiro.dailymacros.features.modal.model.PastMeal
-import dev.gaborbiro.dailymacros.repositories.common.model.Nutrients
 import dev.gaborbiro.dailymacros.repositories.records.domain.RecordsRepository
 import dev.gaborbiro.dailymacros.repositories.records.domain.model.Record
 import javax.inject.Inject
-import kotlin.math.roundToInt
 
-/** Every meal logged before, once each, to log again as it was. */
+/** Every meal logged before, once each, most recently logged first. */
 class GetPastMealsUseCase @Inject constructor(
     private val recordsRepository: RecordsRepository,
 ) {
@@ -33,18 +31,14 @@ internal fun List<Record>.toPastMeals(): List<PastMeal> =
                 caption = template.name.ifBlank { template.description }.trim(),
                 titleText = template.name.lowercase(),
                 searchText = "${template.name}\n${template.description}".lowercase(),
-                imageFilename = template.imageFilenames.firstOrNull(),
-                macrosSummary = template.nutrients.toSummary(),
+                imageFilenames = template.imageFilenames,
                 lastLoggedEpochMillis = record.timestamp.instant.toEpochMilliseconds(),
             )
         }
 
-private fun Nutrients.toSummary(): String = listOfNotNull(
-    calories?.let { "$it kcal" },
-    protein?.let { "P ${it.roundToInt()}g" },
-    carbs?.let { "C ${it.roundToInt()}g" },
-    fat?.let { "F ${it.roundToInt()}g" },
-).joinToString(" · ")
+/** The lowercased words of a search query; a blank query has none, and matches everything. */
+internal fun searchWords(query: String): List<String> =
+    query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
 /**
  * The meals matching [query], best first: every word must appear in the meal's title or

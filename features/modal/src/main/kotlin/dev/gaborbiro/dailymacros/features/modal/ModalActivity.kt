@@ -46,6 +46,7 @@ import dev.gaborbiro.dailymacros.features.modal.model.ModalUiUpdates.ShareImage
 import dev.gaborbiro.dailymacros.features.modal.views.EditTimestampBottomSheet
 import dev.gaborbiro.dailymacros.features.modal.views.ImageDialog
 import dev.gaborbiro.dailymacros.features.modal.views.PastPhotoPickerSheet
+import dev.gaborbiro.dailymacros.features.modal.views.ConfirmReplaceDraftDialog
 import dev.gaborbiro.dailymacros.features.modal.views.ConfirmSwitchTemplateDialog
 import dev.gaborbiro.dailymacros.features.modal.views.QuickPickWidgetConfirmDialog
 import dev.gaborbiro.dailymacros.features.modal.views.RecordDetailsDialog
@@ -308,6 +309,12 @@ class ModalActivity : AppCompatActivity() {
                 onDismissRequested = onDismissRequested,
             )
 
+            is DialogHandle.ConfirmReplaceDraftDialog -> ConfirmReplaceDraftDialog(
+                mealTitle = dialogHandle.mealTitle,
+                onConfirm = viewModel::onConfirmReplaceDraft,
+                onDismiss = onDismissRequested,
+            )
+
             is DialogHandle.ConfirmSwitchTemplateDialog -> ConfirmSwitchTemplateDialog(
                 onConfirm = viewModel::onConfirmSwitchTemplateDespiteEdits,
                 onDismiss = onDismissRequested,
@@ -327,9 +334,7 @@ class ModalActivity : AppCompatActivity() {
                 onPreviewTapped = viewModel::onPastPhotoPreviewTapped,
                 onPreviewDismissed = viewModel::onPastPhotoPreviewDismissed,
                 onAddTapped = viewModel::onPastPhotosConfirmed,
-                onMealTapped = viewModel::onPastMealTapped,
-                onMealReplaceConfirmed = viewModel::onPastMealReplaceConfirmed,
-                onMealReplaceCancelled = viewModel::onPastMealReplaceCancelled,
+                onMealOpened = viewModel::onPastMealOpened,
                 onDismissRequested = viewModel::onPastPhotoPickerDismissed,
             )
 

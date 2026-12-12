@@ -21,7 +21,7 @@ import dev.gaborbiro.dailymacros.features.modal.usecase.LogQuickPickMealUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.ExportImageToGalleryUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.FoodRecognitionUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.GetPastMealsUseCase
-import dev.gaborbiro.dailymacros.features.modal.usecase.GetPastPhotosUseCase
+import dev.gaborbiro.dailymacros.features.modal.usecase.DiscardDraftPhotosUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.GetRecordImageUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.GetTemplateImageUseCase
 import dev.gaborbiro.dailymacros.features.shared.ListMealVariantsForTemplateUseCase
@@ -45,9 +45,9 @@ import dev.gaborbiro.dailymacros.repositories.chatgpt.domain.model.NutrientAnaly
 import dev.gaborbiro.dailymacros.repositories.chatgpt.domain.model.NutrientAnalysisRequest
 import dev.gaborbiro.dailymacros.repositories.records.domain.RecordsRepository
 import dev.gaborbiro.dailymacros.repositories.records.domain.model.MealComponent
-import dev.gaborbiro.dailymacros.repositories.records.domain.model.PhotoUsage
 import dev.gaborbiro.dailymacros.repositories.records.domain.model.Record
 import dev.gaborbiro.dailymacros.repositories.records.domain.model.Template
+import kotlin.time.Duration.Companion.seconds
 import dev.gaborbiro.dailymacros.repositories.records.domain.model.TemplateImageUpdate
 import dev.gaborbiro.dailymacros.repositories.records.domain.model.TemplateToSave
 import dev.gaborbiro.dailymacros.repositories.common.model.Nutrients
@@ -214,8 +214,8 @@ class ModalViewModelTest {
             validateEditRecordUseCase = ValidateEditRecordUseCase(repo),
             validateCreateRecordUseCase = ValidateCreateRecordUseCase(),
             saveImageUseCase = SaveImageUseCase(app, imageStore, testSettingsRepository),
-            getPastPhotosUseCase = GetPastPhotosUseCase(repo),
             getPastMealsUseCase = GetPastMealsUseCase(repo),
+            discardDraftPhotosUseCase = DiscardDraftPhotosUseCase(applicationScope, repo),
             exportImageToGalleryUseCase = ExportImageToGalleryUseCase(app, imageStore),
             getRecordImageUseCase = GetRecordImageUseCase(repo),
             getTemplateImageUseCase = GetTemplateImageUseCase(repo),
@@ -275,132 +275,22 @@ class ModalViewModelTest {
         assertTrue(root.hasUnsavedEdits)
     }
 
-    private class PastPhotosRepo(
-        private val usages: List<PhotoUsage>,
-    ) : BaseRecordsRepositoryStub() {
-        val deleteRequests = mutableListOf<String>()
-        override suspend fun getPhotoUsages() = usages
-        override suspend fun deleteImageIfUnused(imageFilename: String): Boolean {
-            deleteRequests += imageFilename
-            return false
+    /** Earlier meals, one record each, counting what gets logged and which photos are thrown away. */
+    private class PastMealsRepo(vararg templates: Template) : BaseRecordsRepositoryStub() {
+        private val records = templates.mapIndexed { i, t ->
+            ModalRecordFixtures.record(i + 1L, t).let {
+                // Most recent first, in the order given.
+                it.copy(timestamp = it.timestamp.copy(instant = it.timestamp.instant - (i * 60).seconds))
+            }
         }
-    }
-
-    private fun photoUsage(filename: String, title: String, lastUsed: Long) = PhotoUsage(
-        filename = filename,
-        mealTitle = title,
-        mealDescription = "",
-        isRepresentativeOfMeal = null,
-        lastUsedEpochMillis = lastUsed,
-    )
-
-    @Test
-    fun `past photos are searched and added to the new meal in the order picked`() {
-        val repo = PastPhotosRepo(
-            listOf(
-                photoUsage("milk.jpg", "Granola with soy milk", lastUsed = 1),
-                photoUsage("milk.jpg", "Porridge with soy milk", lastUsed = 2),
-                photoUsage("latte.jpg", "Soy latte", lastUsed = 3),
-                photoUsage("pasta.jpg", "Pasta", lastUsed = 4),
-            )
-        )
-        val vm = viewModel(repo)
-        vm.onCreateRecordWithTextDeeplinkReceived()
-        // A title skips AI food recognition, which isn't under test here.
-        vm.onTitleChanged(TextFieldValue("Granola"))
-
-        vm.onAddImageFromPastTapped()
-        var picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertFalse(picker.isLoading)
-        assertTrue(picker.hasPastPhotos)
-        // Each photo once, however many meals used it.
-        assertEquals(listOf("pasta.jpg", "latte.jpg", "milk.jpg"), picker.photos.map { it.filename })
-        assertEquals("Porridge with soy milk", picker.photos.last().caption)
-
-        vm.onPastPhotoQueryChanged(TextFieldValue("soy"))
-        picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertEquals(listOf("latte.jpg", "milk.jpg"), picker.photos.map { it.filename })
-
-        vm.onPastPhotoToggled("milk.jpg")
-        vm.onPastPhotoToggled("latte.jpg")
-        vm.onPastPhotosConfirmed()
-
-        assertNull(vm.uiState.value.overlayDialog)
-        val root = vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.Edit
-        assertEquals(listOf("milk.jpg", "latte.jpg"), root.imageFilenames)
-
-        // Photos already on the meal aren't offered again.
-        vm.onAddImageFromPastTapped()
-        picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertEquals(listOf("pasta.jpg"), picker.photos.map { it.filename })
-        assertEquals(3, picker.maxSelectable)
-    }
-
-    @Test
-    fun `past photo picker stops picking when the meal is full`() {
-        val repo = PastPhotosRepo((1..6).map { photoUsage("$it.jpg", "Meal $it", lastUsed = it.toLong()) })
-        val vm = viewModel(repo)
-        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Pasta", imageFilename = "pic.jpg")
-        vm.onAddImageFromPastTapped()
-        (1..6).forEach { vm.onPastPhotoToggled("$it.jpg") }
-        val picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertEquals(listOf("1.jpg", "2.jpg", "3.jpg", "4.jpg"), picker.selectedFilenames)
-    }
-
-    @Test
-    fun `a past photo can be previewed and picked from the preview`() {
-        val vm = viewModel(PastPhotosRepo(listOf(photoUsage("a.jpg", "Soup", lastUsed = 1))))
-        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Pasta", imageFilename = "pic.jpg")
-        vm.onAddImageFromPastTapped()
-        vm.onPastPhotoPreviewTapped("a.jpg")
-        assertEquals("a.jpg", (vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker).previewFilename)
-
-        vm.onPastPhotoToggled("a.jpg")
-        vm.onPastPhotoPreviewDismissed()
-        val picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertNull(picker.previewFilename)
-        assertEquals(listOf("a.jpg"), picker.selectedFilenames)
-    }
-
-    @Test
-    fun `closing the past photo picker keeps the new meal open`() {
-        val vm = viewModel(PastPhotosRepo(listOf(photoUsage("a.jpg", "Soup", lastUsed = 1))))
-        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Pasta", imageFilename = "pic.jpg")
-        vm.onAddImageFromPastTapped()
-        vm.onPastPhotoToggled("a.jpg")
-        vm.onPastPhotoPickerDismissed()
-        assertNull(vm.uiState.value.overlayDialog)
-        assertNull(vm.uiState.value.closeSignal)
-        val root = vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.Edit
-        assertEquals(listOf("pic.jpg"), root.imageFilenames)
-    }
-
-    @Test
-    fun `discarding a new meal only deletes photos no other meal uses`() {
-        val repo = PastPhotosRepo(listOf(photoUsage("milk.jpg", "Granola", lastUsed = 1)))
-        val vm = viewModel(repo)
-        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Granola", imageFilename = "new.jpg")
-        vm.onAddImageFromPastTapped()
-        vm.onPastPhotoToggled("milk.jpg")
-        vm.onPastPhotosConfirmed()
-
-        vm.onDialogDismissRequested(vm.uiState.value.rootDialog!!)
-
-        // The repository keeps milk.jpg: the earlier meal still uses it.
-        assertEquals(listOf("new.jpg", "milk.jpg"), repo.deleteRequests)
-        assertEquals(CloseSignal.CLOSE, vm.uiState.value.closeSignal)
-    }
-
-    /** Earlier meals to log again, and what gets logged or thrown away. */
-    private class PastMealsRepo(
-        private val records: List<Record>,
-        private val usages: List<PhotoUsage> = emptyList(),
-    ) : BaseRecordsRepositoryStub() {
         val loggedTemplateIds = mutableListOf<Long>()
         val deleteRequests = mutableListOf<String>()
 
         override suspend fun getRecords(since: kotlin.time.Instant?) = records
-        override suspend fun getPhotoUsages() = usages
+        override suspend fun get(recordId: Long) = records.firstOrNull { it.recordId == recordId }
+        override suspend fun getRecordsByTemplate(templateId: Long) = records.filter { it.template.dbId == templateId }
+        override suspend fun countRecordsForTemplate(templateId: Long) = 1
+        override suspend fun getTemplateIdsInSameVariantFamily(templateId: Long) = listOf(templateId)
         override suspend fun getTemplate(templateId: Long) = records.first { it.template.dbId == templateId }.template
 
         override suspend fun saveRecord(templateId: Long, timestamp: ZonedInstant): Long {
@@ -410,74 +300,181 @@ class ModalViewModelTest {
 
         override suspend fun deleteImageIfUnused(imageFilename: String): Boolean {
             deleteRequests += imageFilename
-            return true
+            return false
         }
     }
 
+    private fun meal(id: Long, name: String, vararg photos: String) =
+        ModalRecordFixtures.template(dbId = id, name = name, imageFilenames = photos.toList())
+            .copy(nutrients = Nutrients(calories = 300))
+
     private fun pastMealsRepo() = PastMealsRepo(
-        listOf(
-            ModalRecordFixtures.record(
-                1L,
-                ModalRecordFixtures.template(dbId = 10L, name = "Smoked salmon bagel", imageFilenames = listOf("salmon.jpg"))
-                    .copy(nutrients = Nutrients(calories = 520)),
-            ),
-            ModalRecordFixtures.record(
-                2L,
-                ModalRecordFixtures.template(dbId = 20L, name = "Soup").copy(nutrients = Nutrients(calories = 200)),
-            ),
-        ),
-        usages = listOf(photoUsage("salmon.jpg", "Smoked salmon bagel", lastUsed = 1)),
+        meal(10L, "Granola with soy milk", "milk.jpg", "granola.jpg"),
+        meal(20L, "Soy latte", "latte.jpg"),
+        meal(30L, "Porridge with soy milk", "milk.jpg"),
+        meal(40L, "Soup"),
     )
 
+    private fun ModalViewModel.picker() = uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
+
     @Test
-    fun `a past meal tapped on an empty new meal is logged straight away`() = runTest(testDispatcher) {
-        val repo = pastMealsRepo()
-        val vm = viewModel(repo)
+    fun `past meals list their photos and are searched`() {
+        val vm = viewModel(pastMealsRepo())
         vm.onCreateRecordWithTextDeeplinkReceived()
+        // A title skips AI food recognition, which isn't under test here.
+        vm.onTitleChanged(TextFieldValue("Granola"))
 
         vm.onAddImageFromPastTapped()
-        var picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertTrue(picker.includeMeals)
-        assertTrue(picker.hasPastMeals)
-        assertEquals(listOf(10L, 20L), picker.meals.map { it.templateId }.sorted())
+        assertFalse(vm.picker().isLoading)
+        assertTrue(vm.picker().hasPastMeals)
+        assertTrue(vm.picker().canOpenMeals)
+        assertEquals(listOf(10L, 20L, 30L, 40L), vm.picker().meals.map { it.templateId })
+        assertEquals(listOf("milk.jpg", "granola.jpg"), vm.picker().meals[0].photos.map { it.filename })
 
-        vm.onPastPhotoQueryChanged(TextFieldValue("bagel"))
-        picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertEquals(listOf("Smoked salmon bagel"), picker.meals.map { it.caption })
-        assertEquals("520 kcal", picker.meals.single().macrosSummary)
-        assertEquals(listOf("salmon.jpg"), picker.photos.map { it.filename })
-
-        vm.onPastMealTapped(10L)
-        advanceUntilIdle()
-        assertEquals(listOf(10L), repo.loggedTemplateIds)
-        assertEquals(CloseSignal.CLOSE, vm.uiState.value.closeSignal)
-        assertEquals("Meal logged", ShadowToast.getTextOfLatestToast())
+        vm.onPastPhotoQueryChanged(TextFieldValue("soy milk"))
+        assertEquals(listOf("Granola with soy milk", "Porridge with soy milk"), vm.picker().meals.map { it.caption })
     }
 
     @Test
-    fun `a past meal tapped on a new meal with content asks before replacing it`() = runTest(testDispatcher) {
+    fun `past photos are added to the new meal in the order picked`() {
+        val vm = viewModel(pastMealsRepo())
+        vm.onCreateRecordWithTextDeeplinkReceived()
+        vm.onTitleChanged(TextFieldValue("Granola"))
+        vm.onAddImageFromPastTapped()
+
+        vm.onPastPhotoToggled("latte.jpg")
+        vm.onPastPhotoToggled("milk.jpg")
+        vm.onPastPhotosConfirmed()
+
+        assertNull(vm.uiState.value.overlayDialog)
+        val root = vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.Edit
+        assertEquals(listOf("latte.jpg", "milk.jpg"), root.imageFilenames)
+
+        // Photos already on the meal aren't offered again; the meals still are.
+        vm.onAddImageFromPastTapped()
+        assertEquals(listOf("granola.jpg"), vm.picker().meals.flatMap { it.photos }.map { it.filename })
+        assertEquals(4, vm.picker().meals.size)
+        assertEquals(3, vm.picker().maxSelectable)
+    }
+
+    @Test
+    fun `past photo picker stops picking when the meal is full`() {
+        val vm = viewModel(PastMealsRepo(meal(1L, "Buffet", "1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg")))
+        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Pasta", imageFilename = "pic.jpg")
+        vm.onAddImageFromPastTapped()
+        (1..6).forEach { vm.onPastPhotoToggled("$it.jpg") }
+        assertEquals(listOf("1.jpg", "2.jpg", "3.jpg", "4.jpg"), vm.picker().selectedFilenames)
+    }
+
+    @Test
+    fun `a past photo can be previewed and picked from the preview`() {
+        val vm = viewModel(pastMealsRepo())
+        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Pasta", imageFilename = "pic.jpg")
+        vm.onAddImageFromPastTapped()
+        vm.onPastPhotoPreviewTapped("latte.jpg")
+        assertEquals("latte.jpg", vm.picker().previewFilename)
+
+        vm.onPastPhotoToggled("latte.jpg")
+        vm.onPastPhotoPreviewDismissed()
+        assertNull(vm.picker().previewFilename)
+        assertEquals(listOf("latte.jpg"), vm.picker().selectedFilenames)
+    }
+
+    @Test
+    fun `closing the past photo picker keeps the new meal open`() {
+        val vm = viewModel(pastMealsRepo())
+        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Pasta", imageFilename = "pic.jpg")
+        vm.onAddImageFromPastTapped()
+        vm.onPastPhotoToggled("latte.jpg")
+        vm.onPastPhotoPickerDismissed()
+        assertNull(vm.uiState.value.overlayDialog)
+        assertNull(vm.uiState.value.closeSignal)
+        val root = vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.Edit
+        assertEquals(listOf("pic.jpg"), root.imageFilenames)
+    }
+
+    @Test
+    fun `discarding a new meal only deletes photos no other meal uses`() {
+        val repo = pastMealsRepo()
+        val vm = viewModel(repo)
+        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Granola", imageFilename = "new.jpg")
+        vm.onAddImageFromPastTapped()
+        vm.onPastPhotoToggled("milk.jpg")
+        vm.onPastPhotosConfirmed()
+
+        vm.onDialogDismissRequested(vm.uiState.value.rootDialog!!)
+
+        // The repository keeps milk.jpg: the earlier meals still use it.
+        assertEquals(listOf("new.jpg", "milk.jpg"), repo.deleteRequests)
+        assertEquals(CloseSignal.CLOSE, vm.uiState.value.closeSignal)
+    }
+
+    @Test
+    fun `a past meal opened from an empty new meal is logged again without asking`() = runTest(testDispatcher) {
+        val repo = pastMealsRepo()
+        val vm = viewModel(repo)
+        vm.onCreateRecordWithTextDeeplinkReceived()
+        vm.onAddImageFromPastTapped()
+
+        vm.onPastMealOpened(20L)
+        advanceUntilIdle()
+        val details = vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.View
+        assertEquals(20L, details.templateDbId)
+        assertNull(vm.uiState.value.overlayDialog)
+
+        vm.onSaveAndAddDetailsTapped()
+        advanceUntilIdle()
+        assertEquals(listOf(20L), repo.loggedTemplateIds)
+        assertEquals(CloseSignal.CLOSE, vm.uiState.value.closeSignal)
+        assertNull(vm.uiState.value.rootDialog)
+    }
+
+    @Test
+    fun `closing a past meal's details returns to the new meal and the picker`() = runTest(testDispatcher) {
+        val vm = viewModel(pastMealsRepo())
+        vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Bagel", imageFilename = "new.jpg")
+        vm.onAddImageFromPastTapped()
+        vm.onPastPhotoQueryChanged(TextFieldValue("latte"))
+        vm.onPastPhotoToggled("latte.jpg")
+
+        vm.onPastMealOpened(20L)
+        advanceUntilIdle()
+        vm.onDialogDismissRequested(vm.uiState.value.rootDialog!!)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.closeSignal)
+        val root = vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.Edit
+        assertEquals("Bagel", root.title.text)
+        assertEquals(listOf("new.jpg"), root.imageFilenames)
+        assertEquals("latte", vm.picker().query.text)
+        assertEquals(listOf("latte.jpg"), vm.picker().selectedFilenames)
+        assertEquals(listOf(20L), vm.picker().meals.map { it.templateId })
+    }
+
+    @Test
+    fun `logging a past meal over a new meal with content asks first`() = runTest(testDispatcher) {
         val repo = pastMealsRepo()
         val vm = viewModel(repo)
         vm.onPhotoRecognitionDetailsDeeplinkReceived(recognisedTitle = "Bagel", imageFilename = "new.jpg")
-
         vm.onAddImageFromPastTapped()
-        vm.onPastMealTapped(10L)
+        vm.onPastMealOpened(20L)
         advanceUntilIdle()
-        var picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertEquals(10L, picker.mealPendingConfirmation?.templateId)
+
+        vm.onSaveAndAddDetailsTapped()
+        advanceUntilIdle()
+        val confirm = vm.uiState.value.overlayDialog as DialogHandle.ConfirmReplaceDraftDialog
+        assertEquals("Soy latte", confirm.mealTitle)
         assertTrue(repo.loggedTemplateIds.isEmpty())
 
-        // Keep editing: nothing is lost, the picker stays open.
-        vm.onPastMealReplaceCancelled()
-        picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
-        assertNull(picker.mealPendingConfirmation)
-        assertNull(vm.uiState.value.closeSignal)
-        assertEquals(listOf("new.jpg"), (vm.uiState.value.rootDialog as DialogHandle.RecordDetailsDialog.Edit).imageFilenames)
+        // Cancel: back on the meal's details, nothing logged or lost.
+        vm.onDialogDismissRequested(confirm)
+        assertNull(vm.uiState.value.overlayDialog)
+        assertTrue(vm.uiState.value.rootDialog is DialogHandle.RecordDetailsDialog.View)
 
-        vm.onPastMealTapped(10L)
-        vm.onPastMealReplaceConfirmed()
+        vm.onSaveAndAddDetailsTapped()
+        vm.onConfirmReplaceDraft()
         advanceUntilIdle()
-        assertEquals(listOf(10L), repo.loggedTemplateIds)
+        assertEquals(listOf(20L), repo.loggedTemplateIds)
         assertEquals(listOf("new.jpg"), repo.deleteRequests)
         assertEquals(CloseSignal.CLOSE, vm.uiState.value.closeSignal)
     }

@@ -130,11 +130,11 @@ sealed class DialogHandle {
     /** Search among photos of earlier meals, to add them to the meal being edited without retaking them. */
     data class PastPhotoPicker(
         val query: TextFieldValue = TextFieldValue(),
-        /** Matches for [query], best first. */
-        val photos: List<PastPhotoUiModel> = emptyList(),
+        /** Meals matching [query], best first, each with the photos still to be added from it. */
+        val meals: List<PastMealUiModel> = emptyList(),
         val isLoading: Boolean = true,
-        /** Whether there are any past photos at all, to tell an empty history from a search with no hits. */
-        val hasPastPhotos: Boolean = false,
+        /** Whether there are any past meals at all, to tell an empty history from a search with no hits. */
+        val hasPastMeals: Boolean = false,
         /** In the order they were picked, which is the order they are added in. */
         val selectedFilenames: List<String> = emptyList(),
         /** Photos the meal still has room for. */
@@ -142,15 +142,15 @@ sealed class DialogHandle {
         /** The photo opened full screen, or null when none is. */
         val previewFilename: String? = null,
         /**
-         * Whether earlier meals are offered too, to log one again as it was. Only when creating a
-         * meal: an existing meal can only borrow photos.
+         * Whether a meal can be opened, to look at it and log it again in place of the new one.
+         * Only when creating a meal: an existing meal can only borrow photos.
          */
-        val includeMeals: Boolean = false,
-        /** Matches for [query], best first. Empty unless [includeMeals]. */
-        val meals: List<PastMealUiModel> = emptyList(),
-        val hasPastMeals: Boolean = false,
-        /** A meal tapped while the new meal already has content: asks before replacing it. */
-        val mealPendingConfirmation: PastMealUiModel? = null,
+        val canOpenMeals: Boolean = false,
+    ) : DialogHandle()
+
+    /** Log meal again from a past meal opened in the picker, while a new meal with content waits. */
+    data class ConfirmReplaceDraftDialog(
+        val mealTitle: String,
     ) : DialogHandle()
 
     data class ConfirmSwitchTemplateDialog(

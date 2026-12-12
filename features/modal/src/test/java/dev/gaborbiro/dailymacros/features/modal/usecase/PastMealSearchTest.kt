@@ -19,7 +19,6 @@ class PastMealSearchTest {
         description: String = "",
         loggedAt: Long,
         images: List<String> = emptyList(),
-        nutrients: Nutrients = Nutrients(),
     ) = Record(
         recordId = recordId,
         timestamp = ZonedInstant(Instant.fromEpochMilliseconds(loggedAt), TimeZone.UTC),
@@ -30,7 +29,7 @@ class PastMealSearchTest {
             name = name,
             description = description,
             isPending = false,
-            nutrients = nutrients,
+            nutrients = Nutrients(),
             notes = "",
             mealComponents = emptyList(),
             topContributors = TopContributors(),
@@ -72,20 +71,20 @@ class PastMealSearchTest {
     }
 
     @Test
-    fun `meals carry their first photo and a macros summary`() {
-        val meal = listOf(
-            record(
-                1, templateId = 10, name = "Bagel", loggedAt = 1,
-                images = listOf("a.jpg", "b.jpg"),
-                nutrients = Nutrients(calories = 520, protein = 27.6f, carbs = 55f, fat = 19.2f),
-            ),
+    fun `meals carry their photos in order`() {
+        val meals = listOf(
+            record(1, templateId = 10, name = "Bagel", loggedAt = 1, images = listOf("a.jpg", "b.jpg")),
             record(2, templateId = 20, name = "Tea", loggedAt = 0),
         ).toPastMeals()
 
-        assertEquals("a.jpg", meal[0].imageFilename)
-        assertEquals("520 kcal · P 28g · C 55g · F 19g", meal[0].macrosSummary)
-        assertEquals(null, meal[1].imageFilename)
-        assertEquals("", meal[1].macrosSummary)
+        assertEquals(listOf("a.jpg", "b.jpg"), meals[0].imageFilenames)
+        assertEquals(emptyList<String>(), meals[1].imageFilenames)
+    }
+
+    @Test
+    fun `search words are lowercased and blanks dropped`() {
+        assertEquals(listOf("salmon", "bagel"), searchWords("  Salmon\tBAGEL "))
+        assertEquals(emptyList<String>(), searchWords("   "))
     }
 
     @Test

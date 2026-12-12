@@ -15,7 +15,6 @@ import dev.gaborbiro.dailymacros.features.modal.model.ModalUiState
 import dev.gaborbiro.dailymacros.features.modal.model.ModalUiUpdates
 import dev.gaborbiro.dailymacros.features.modal.model.PastMeal
 import dev.gaborbiro.dailymacros.features.modal.model.PastMealUiModel
-import dev.gaborbiro.dailymacros.features.modal.model.PastPhoto
 import dev.gaborbiro.dailymacros.features.modal.model.PastPhotoUiModel
 import dev.gaborbiro.dailymacros.features.modal.model.recordDetailsEditPristineSnapshot
 import dev.gaborbiro.dailymacros.features.modal.model.toPickerOptions
@@ -29,7 +28,7 @@ import dev.gaborbiro.dailymacros.features.modal.usecase.EditValidationResult
 import dev.gaborbiro.dailymacros.features.modal.usecase.ExportImageToGalleryUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.FoodRecognitionUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.GetPastMealsUseCase
-import dev.gaborbiro.dailymacros.features.modal.usecase.GetPastPhotosUseCase
+import dev.gaborbiro.dailymacros.features.modal.usecase.DiscardDraftPhotosUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.GetRecordImageUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.GetTemplateImageUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.ResolveFirstRecordIdForTemplateUseCase
@@ -39,7 +38,6 @@ import dev.gaborbiro.dailymacros.features.modal.usecase.ScheduleAnalysisIfTempla
 import dev.gaborbiro.dailymacros.features.modal.usecase.ValidateCreateRecordUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.ValidateEditRecordUseCase
 import dev.gaborbiro.dailymacros.features.modal.usecase.filterPastMeals
-import dev.gaborbiro.dailymacros.features.modal.usecase.filterPastPhotos
 import dev.gaborbiro.dailymacros.features.shared.CreateRecordFromTemplateUseCase
 import dev.gaborbiro.dailymacros.features.shared.ListMealVariantsForTemplateUseCase
 import dev.gaborbiro.dailymacros.features.shared.NutrientAnalysisWorker
@@ -88,8 +86,8 @@ class ModalViewModel @Inject constructor(
     private val validateEditRecordUseCase: ValidateEditRecordUseCase,
     private val validateCreateRecordUseCase: ValidateCreateRecordUseCase,
     private val saveImageUseCase: SaveImageUseCase,
-    private val getPastPhotosUseCase: GetPastPhotosUseCase,
     private val getPastMealsUseCase: GetPastMealsUseCase,
+    private val discardDraftPhotosUseCase: DiscardDraftPhotosUseCase,
     private val exportImageToGalleryUseCase: ExportImageToGalleryUseCase,
     private val getRecordImageUseCase: GetRecordImageUseCase,
     private val getTemplateImageUseCase: GetTemplateImageUseCase,
@@ -111,14 +109,21 @@ class ModalViewModel @Inject constructor(
 
     private var recordDetailsJob: Job? = null
 
-    /** Loads [pastPhotos] for the open past-photo picker. */
-    private var pastPhotosJob: Job? = null
+    /** Loads [pastMeals] for the open past-photo picker. */
+    private var pastMealsJob: Job? = null
 
-    /** Every past photo, loaded when the past-photo picker opens and searched in memory as the user types. */
-    private var pastPhotos: List<PastPhoto> = emptyList()
-
-    /** Every past meal, loaded alongside [pastPhotos] when the picker is opened from a new meal. */
+    /** Every past meal, loaded when the past-photo picker opens and searched in memory as the user types. */
     private var pastMeals: List<PastMeal> = emptyList()
+
+    /** A new meal and its past-photo picker, waiting under the details of a past meal opened from it. */
+    private var waitingDraft: WaitingDraft? = null
+
+    private data class WaitingDraft(
+        val draft: DialogHandle.RecordDetailsDialog.Edit,
+        val picker: DialogHandle.PastPhotoPicker,
+        /** The past meal is being logged in its place: closing throws it away instead of returning to it. */
+        val discardOnClose: Boolean = false,
+    )
 
     /**
      * A re-analysis the user started from the open details dialog. The worker only marks the meal as
@@ -597,19 +602,17 @@ class ModalViewModel @Inject constructor(
             return
         }
         recogniseFoodJob?.cancel()
-        val includeMeals = _uiState.value.rootDialog is DialogHandle.RecordDetailsDialog.Edit
-        pushOverlay(DialogHandle.PastPhotoPicker(maxSelectable = room, includeMeals = includeMeals))
-        pastPhotosJob?.cancel()
-        pastPhotosJob = runSafely("Couldn't load your past meals") {
+        val canOpenMeals = _uiState.value.rootDialog is DialogHandle.RecordDetailsDialog.Edit
+        pushOverlay(DialogHandle.PastPhotoPicker(maxSelectable = room, canOpenMeals = canOpenMeals))
+        loadPastMeals()
+    }
+
+    private fun loadPastMeals() {
+        pastMealsJob?.cancel()
+        pastMealsJob = runSafely("Couldn't load your past meals") {
             try {
-                pastPhotos = getPastPhotosUseCase.execute()
-                pastMeals = if (includeMeals) getPastMealsUseCase.execute() else emptyList()
-                updatePastPhotoPicker {
-                    it.copy(
-                        hasPastPhotos = pastPhotos.isNotEmpty(),
-                        hasPastMeals = pastMeals.isNotEmpty(),
-                    )
-                }
+                pastMeals = getPastMealsUseCase.execute()
+                updatePastPhotoPicker { it.copy(hasPastMeals = pastMeals.isNotEmpty()) }
             } finally {
                 updatePastPhotoPicker { it.copy(isLoading = false) }
             }
@@ -617,42 +620,71 @@ class ModalViewModel @Inject constructor(
     }
 
     /**
-     * Logs the meal again, now, as it was. Straight away when the new meal is still empty (e.g.
-     * just opened from a meal reminder); otherwise only once the user agrees to replace what they
-     * entered.
+     * Opens a past meal's details on top of the new meal, to look at it or log it again instead
+     * (with "Log meal again", or after picking another variant). The new meal and the picker wait
+     * underneath: closing the details returns to them, logging the meal replaces the new one.
      */
-    fun onPastMealTapped(templateId: Long) {
+    fun onPastMealOpened(templateId: Long) {
         val picker = _uiState.value.overlayDialog as? DialogHandle.PastPhotoPicker ?: return
-        val root = _uiState.value.rootDialog as? DialogHandle.RecordDetailsDialog.Edit ?: return
-        val meal = picker.meals.firstOrNull { it.templateId == templateId } ?: return
-        if (root.hasUnsavedEdits) {
-            updatePastPhotoPicker { it.copy(mealPendingConfirmation = meal) }
-        } else {
-            logPastMealInsteadOfNewOne(root, templateId)
+        val draft = _uiState.value.rootDialog as? DialogHandle.RecordDetailsDialog.Edit ?: return
+        if (!picker.canOpenMeals) return
+        runSafely("Couldn't open the meal") {
+            recordDetailsJob?.cancel()
+            recordDetailsJob = null
+            val recordId = resolveFirstRecordIdForTemplateUseCase.execute(templateId) ?: return@runSafely
+            val record = recordsRepository.get(recordId) ?: return@runSafely
+            val details = buildEnrichedView(record = record, edit = false, templateDetailsMode = true)
+            pastMealsJob?.cancel()
+            waitingDraft = WaitingDraft(draft, picker.copy(previewFilename = null))
+            setRoot(details)
         }
     }
 
-    fun onPastMealReplaceConfirmed() {
-        val picker = _uiState.value.overlayDialog as? DialogHandle.PastPhotoPicker ?: return
-        val meal = picker.mealPendingConfirmation ?: return
-        val root = _uiState.value.rootDialog as? DialogHandle.RecordDetailsDialog.Edit ?: return
-        logPastMealInsteadOfNewOne(root, meal.templateId)
+    /** "Log this meal instead?" accepted: logs the past meal and throws the new one away. */
+    fun onConfirmReplaceDraft() {
+        if (_uiState.value.overlayDialog !is DialogHandle.ConfirmReplaceDraftDialog) return
+        popOverlay()
+        logOpenedPastMeal()
     }
 
-    fun onPastMealReplaceCancelled() {
-        updatePastPhotoPicker { it.copy(mealPendingConfirmation = null) }
-    }
-
-    /** Logs [templateId] (confirmed with a toast) and throws away the new meal being created. */
-    private fun logPastMealInsteadOfNewOne(draft: DialogHandle.RecordDetailsDialog.Edit, templateId: Long) {
-        recogniseFoodJob?.cancel()
-        pastPhotosJob?.cancel()
-        logQuickPickMealUseCase.execute(templateId)
-        runSafely("Couldn't discard the entry") {
-            // A photo reused from an earlier meal still belongs to that meal.
-            draft.imageFilenames.forEach { recordsRepository.deleteImageIfUnused(it) }
-            closeAll()
+    /** Runs the details dialog's own "Log meal again", discarding the waiting new meal once it logs. */
+    private fun logOpenedPastMeal() {
+        val details = _uiState.value.rootDialog as? DialogHandle.RecordDetailsDialog.View ?: return
+        waitingDraft = waitingDraft?.copy(discardOnClose = true)
+        runSafely("Couldn't save your changes") {
+            try {
+                handleTemplateDetailsSaveAndAdd(details)
+            } finally {
+                // Not logged (e.g. a validation error): closing the details returns to the new meal.
+                if (_uiState.value.closeSignal == null) {
+                    waitingDraft = waitingDraft?.copy(discardOnClose = false)
+                }
+            }
         }
+    }
+
+    /**
+     * Instead of closing, puts back the new meal and the picker that were waiting under a past
+     * meal's details, unless that meal has just been logged in its place.
+     *
+     * @return whether it did
+     */
+    private fun returnToWaitingDraft(): Boolean {
+        val waiting = waitingDraft ?: return false
+        waitingDraft = null
+        if (waiting.discardOnClose) {
+            discardDraftPhotosUseCase.execute(waiting.draft.imageFilenames)
+            return false
+        }
+        recordDetailsJob?.cancel()
+        recordDetailsJob = null
+        reanalysisProgress = ReanalysisProgress.NONE
+        _uiState.update {
+            it.copy(rootDialog = waiting.draft, overlayDialog = waiting.picker, closeSignal = null)
+        }
+        // The meal may have been edited in its details.
+        loadPastMeals()
+        return true
     }
 
     fun onPastPhotoQueryChanged(query: TextFieldValue) {
@@ -700,7 +732,7 @@ class ModalViewModel @Inject constructor(
             onPastPhotoPickerDismissed()
             return
         }
-        pastPhotosJob?.cancel()
+        pastMealsJob?.cancel()
         popOverlay()
         // Shared, not copied: the photo files are reference counted by the meals using them.
         addImages(picker.selectedFilenames)
@@ -709,7 +741,7 @@ class ModalViewModel @Inject constructor(
     /** Closes the past-photo picker without adding anything. */
     fun onPastPhotoPickerDismissed() {
         if (_uiState.value.overlayDialog !is DialogHandle.PastPhotoPicker) return
-        pastPhotosJob?.cancel()
+        pastMealsJob?.cancel()
         popOverlay()
         resumeInterruptedFoodRecognition()
     }
@@ -722,17 +754,15 @@ class ModalViewModel @Inject constructor(
             val picker = state.overlayDialog as? DialogHandle.PastPhotoPicker ?: return@update state
             val updated = transform(picker)
             val alreadyAdded = (state.rootDialog as? DialogHandle.RecordDetailsDialog)?.imageFilenames.orEmpty()
-            val matches = filterPastPhotos(pastPhotos, updated.query.text, alreadyAdded)
-            val mealMatches = if (updated.includeMeals) filterPastMeals(pastMeals, updated.query.text) else emptyList()
             state.copy(
                 overlayDialog = updated.copy(
-                    photos = matches.map { PastPhotoUiModel(filename = it.filename, caption = it.caption) },
-                    meals = mealMatches.map {
+                    meals = filterPastMeals(pastMeals, updated.query.text).map { meal ->
                         PastMealUiModel(
-                            templateId = it.templateId,
-                            caption = it.caption,
-                            macrosSummary = it.macrosSummary,
-                            imageFilename = it.imageFilename,
+                            templateId = meal.templateId,
+                            caption = meal.caption,
+                            photos = meal.imageFilenames
+                                .filter { it !in alreadyAdded }
+                                .map { PastPhotoUiModel(filename = it, caption = meal.caption) },
                         )
                     },
                 ),
@@ -765,6 +795,15 @@ class ModalViewModel @Inject constructor(
 
     fun onSaveAndAddDetailsTapped() {
         val details = (_uiState.value.rootDialog as? DialogHandle.RecordDetailsDialog.View) ?: return
+        waitingDraft?.let { waiting ->
+            // Logging a past meal opened from the picker replaces the new meal being created.
+            if (waiting.draft.hasUnsavedEdits) {
+                pushOverlay(DialogHandle.ConfirmReplaceDraftDialog(mealTitle = details.title.text.trim()))
+            } else {
+                logOpenedPastMeal()
+            }
+            return
+        }
         runSafely("Couldn't save your changes") {
             when {
                 details.openedFromTemplateDetailsOnly ->
@@ -1258,10 +1297,11 @@ class ModalViewModel @Inject constructor(
     }
 
     private fun closeAllWithSignal(signal: CloseSignal) {
+        if (returnToWaitingDraft()) return
         recogniseFoodJob?.cancel()
         recordDetailsJob?.cancel()
         photoExportJob?.cancel()
-        pastPhotosJob?.cancel()
+        pastMealsJob?.cancel()
         reanalysisProgress = ReanalysisProgress.NONE
         _uiState.update {
             it.copy(

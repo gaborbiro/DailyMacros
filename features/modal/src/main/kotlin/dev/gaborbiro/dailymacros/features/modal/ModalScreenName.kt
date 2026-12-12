@@ -38,6 +38,7 @@ private fun DialogHandle.screenName(): String = when (this) {
     }
     is DialogHandle.PastPhotoPicker -> "past_photo_picker"
     is DialogHandle.ConfirmSwitchTemplateDialog -> "confirm_switch_template"
+    is DialogHandle.ConfirmReplaceDraftDialog -> "confirm_replace_new_record"
     is DialogHandle.InfoDialog -> "info"
     is DialogHandle.QuickPickWidgetConfirmDialog -> "quick_pick_widget_confirm"
     is DialogHandle.EditTimestampDialog -> "edit_timestamp"
