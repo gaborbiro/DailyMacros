@@ -351,7 +351,7 @@ private fun PastMealRow(
                         name = meal.imageFilename,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        contentDescription = null,
+                        contentDescription = meal.caption,
                     )
                 } else {
                     Icon(
