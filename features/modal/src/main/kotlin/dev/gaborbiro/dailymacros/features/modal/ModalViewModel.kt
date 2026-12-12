@@ -597,25 +597,8 @@ class ModalViewModel @Inject constructor(
             return
         }
         recogniseFoodJob?.cancel()
-        openPastPicker(maxSelectable = room, focusSearchOnOpen = false)
-    }
-
-    /** The "find a past meal" link of a new meal: the same picker, opened to search for a meal. */
-    fun onFindPastMealTapped() {
-        if (_uiState.value.rootDialog !is DialogHandle.RecordDetailsDialog.Edit) return
-        // Recognition carries on: the user may well close this and keep the photo they took.
-        openPastPicker(maxSelectable = MAX_IMAGES - existingImageCount(), focusSearchOnOpen = true)
-    }
-
-    private fun openPastPicker(maxSelectable: Int, focusSearchOnOpen: Boolean) {
         val includeMeals = _uiState.value.rootDialog is DialogHandle.RecordDetailsDialog.Edit
-        pushOverlay(
-            DialogHandle.PastPhotoPicker(
-                maxSelectable = maxSelectable,
-                includeMeals = includeMeals,
-                focusSearchOnOpen = focusSearchOnOpen,
-            )
-        )
+        pushOverlay(DialogHandle.PastPhotoPicker(maxSelectable = room, includeMeals = includeMeals))
         pastPhotosJob?.cancel()
         pastPhotosJob = runSafely("Couldn't load your past meals") {
             try {

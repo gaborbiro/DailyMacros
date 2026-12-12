@@ -149,8 +149,6 @@ sealed class DialogHandle {
         /** Matches for [query], best first. Empty unless [includeMeals]. */
         val meals: List<PastMealUiModel> = emptyList(),
         val hasPastMeals: Boolean = false,
-        /** Opened to look up a meal rather than to add a photo: the search field takes focus. */
-        val focusSearchOnOpen: Boolean = false,
         /** A meal tapped while the new meal already has content: asks before replacing it. */
         val mealPendingConfirmation: PastMealUiModel? = null,
     ) : DialogHandle()

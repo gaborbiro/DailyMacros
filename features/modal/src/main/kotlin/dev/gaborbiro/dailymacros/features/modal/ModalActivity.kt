@@ -288,7 +288,6 @@ class ModalActivity : AppCompatActivity() {
                 onAddImageViaCameraTapped = viewModel::onAddImageViaCameraTapped,
                 onAddImageViaPickerTapped = viewModel::onAddImageViaPickerTapped,
                 onAddImageFromPastTapped = viewModel::onAddImageFromPastTapped,
-                onFindPastMealTapped = viewModel::onFindPastMealTapped,
                 onDismissRequested = onDismissRequested,
                 onImagesInfoButtonTapped = viewModel::onImagesInfoButtonTapped,
                 onRunAIButtonTapped = viewModel::onRunAIButtonTapped,

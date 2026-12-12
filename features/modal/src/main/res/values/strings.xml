@@ -87,7 +87,6 @@
     <string name="past_meals_replace_title">Log this meal instead?</string>
     <string name="past_meals_replace_message">This logs \"%s\" again, now, and discards what you entered for this meal.</string>
     <string name="past_meals_replace_confirm">Log it instead</string>
-    <string name="meal_details_find_past_meal_link">Had this before? Find a past meal</string>
     <string name="past_photos_search_hint">Search by meal, e.g. soy milk</string>
     <string name="past_photos_close_cd">Close</string>
     <string name="past_photos_clear_search_cd">Clear search</string>
@@ -95,6 +94,7 @@
     <string name="past_photos_add_count">Add (%d)</string>
     <string name="past_photos_empty">No photos yet. Photos you add to meals will show up here to reuse.</string>
     <string name="past_photos_preview_cd">View full screen</string>
+    <string name="past_photos_select_cd">Select photo</string>
     <string name="past_photos_preview_close_cd">Close preview</string>
     <string name="past_photos_preview_select">Select</string>
     <string name="past_photos_preview_selected">Selected (%d)</string>

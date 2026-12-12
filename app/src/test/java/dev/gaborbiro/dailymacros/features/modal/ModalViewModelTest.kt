@@ -435,10 +435,9 @@ class ModalViewModelTest {
         val vm = viewModel(repo)
         vm.onCreateRecordWithTextDeeplinkReceived()
 
-        vm.onFindPastMealTapped()
+        vm.onAddImageFromPastTapped()
         var picker = vm.uiState.value.overlayDialog as DialogHandle.PastPhotoPicker
         assertTrue(picker.includeMeals)
-        assertTrue(picker.focusSearchOnOpen)
         assertTrue(picker.hasPastMeals)
         assertEquals(listOf(10L, 20L), picker.meals.map { it.templateId }.sorted())
 

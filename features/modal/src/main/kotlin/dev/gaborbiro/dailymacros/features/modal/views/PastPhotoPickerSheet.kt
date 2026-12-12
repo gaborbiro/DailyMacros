@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -53,22 +52,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -84,7 +83,6 @@ import dev.gaborbiro.dailymacros.features.modal.R
 import dev.gaborbiro.dailymacros.features.modal.model.DialogHandle
 import dev.gaborbiro.dailymacros.features.modal.model.PastMealUiModel
 import dev.gaborbiro.dailymacros.features.modal.model.PastPhotoUiModel
-import kotlinx.coroutines.delay
 
 /**
  * Search among photos of earlier meals and pick some to add to the meal being edited. When creating
@@ -134,7 +132,7 @@ internal fun PastPhotoPickerSheet(
             },
             dismissButton = {
                 TextButton(onClick = onMealReplaceCancelled) {
-                    Text(stringResource(R.string.meal_details_switch_variant_cancel))
+                    Text(stringResource(R.string.meal_details_action_cancel))
                 }
             },
         )
@@ -161,13 +159,6 @@ private fun PastPhotoPickerContent(
     onCloseTapped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val searchFocusRequester = remember { FocusRequester() }
-    if (dialogHandle.focusSearchOnOpen) {
-        LaunchedEffect(Unit) {
-            delay(100)
-            searchFocusRequester.requestFocus()
-        }
-    }
     Column(modifier = modifier.padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -205,9 +196,7 @@ private fun PastPhotoPickerContent(
         Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedTextField(
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(searchFocusRequester),
+            modifier = Modifier.fillMaxWidth(),
             value = dialogHandle.query,
             onValueChange = onQueryChanged,
             singleLine = true,
@@ -298,7 +287,8 @@ private fun LazyGridScope.sectionHeader(textRes: Int) {
 
 /**
  * Full-width rows, unlike the photo tiles below them, so a meal doesn't read as a photo: tapping one
- * logs the whole meal again. The first few show; the rest are a tap away.
+ * logs the whole meal again. The first few show; "show more" reveals the rest a page at a time, as
+ * a long history can hold hundreds.
  */
 private fun LazyGridScope.pastMealsSection(
     meals: List<PastMealUiModel>,
@@ -307,16 +297,16 @@ private fun LazyGridScope.pastMealsSection(
 ) {
     sectionHeader(R.string.past_meals_section_header)
     item(key = "meals", span = { GridItemSpan(maxLineSpan) }) {
-        var expanded by remember(query) { mutableStateOf(false) }
-        val shown = if (expanded) meals else meals.take(COLLAPSED_MEAL_COUNT)
+        var shownCount by remember(query) { mutableIntStateOf(COLLAPSED_MEAL_COUNT) }
+        val shown = meals.take(shownCount)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             shown.forEach { meal ->
                 PastMealRow(meal = meal, onTapped = { onMealTapped(meal.templateId) })
             }
-            val hidden = meals.size - shown.size
-            if (hidden > 0) {
-                TextButton(onClick = { expanded = true }) {
-                    Text(pluralStringResource(R.plurals.past_meals_show_more, hidden, hidden))
+            val nextPage = minOf(meals.size - shown.size, MEAL_PAGE_SIZE)
+            if (nextPage > 0) {
+                TextButton(onClick = { shownCount += nextPage }) {
+                    Text(pluralStringResource(R.plurals.past_meals_show_more, nextPage, nextPage))
                 }
             }
         }
@@ -391,8 +381,8 @@ private fun PastMealRow(
 }
 
 /**
- * Tapping picks the photo, like in the system photo picker. The expand button in the corner, or a
- * long press anywhere, opens it full screen instead, to read a label before picking it.
+ * Tapping opens the photo full screen, as tapping a photo does elsewhere in the app, to read a
+ * label before picking it. The circle in the corner picks it, as does a long press.
  *
  * @param selectionNumber the photo's position among the picked ones (they are added in that order),
  * or 0 when it isn't picked
@@ -408,14 +398,16 @@ private fun PastPhotoTile(
     val shape = RoundedCornerShape(12.dp)
     val selected = selectionNumber > 0
     val haptics = LocalHapticFeedback.current
+    val selectDescription = stringResource(R.string.past_photos_select_cd)
     Column(
         modifier = Modifier.combinedClickable(
-            onClick = onTapped,
+            onClick = onPreviewTapped,
+            onClickLabel = stringResource(R.string.past_photos_preview_cd),
             onLongClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onPreviewTapped()
+                onTapped()
             },
-            onLongClickLabel = stringResource(R.string.past_photos_preview_cd),
+            onLongClickLabel = stringResource(R.string.past_photos_select_cd),
         ),
     ) {
         Box(
@@ -438,39 +430,33 @@ private fun PastPhotoTile(
             )
             IconButton(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(40.dp),
-                onClick = onPreviewTapped,
+                    .align(Alignment.TopEnd)
+                    .size(40.dp)
+                    .semantics { contentDescription = selectDescription },
+                onClick = onTapped,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        modifier = Modifier.size(16.dp),
-                        imageVector = Icons.Filled.OpenInFull,
-                        contentDescription = stringResource(R.string.past_photos_preview_cd),
-                        tint = Color.White,
-                    )
-                }
-            }
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
                         .size(24.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        .then(
+                            if (selected) {
+                                Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
+                            } else {
+                                Modifier
+                                    .background(Color.Black.copy(alpha = 0.35f), CircleShape)
+                                    .border(2.dp, Color.White, CircleShape)
+                            }
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = selectionNumber.toString(),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    if (selected) {
+                        Text(
+                            text = selectionNumber.toString(),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -601,6 +587,7 @@ private fun EmptyMessage(text: String) {
 }
 
 private const val COLLAPSED_MEAL_COUNT = 3
+private const val MEAL_PAGE_SIZE = 10
 
 /** Tiles are at most about 140dp wide; this keeps them sharp up to ~3.5x screen density. */
 private const val TILE_IMAGE_MAX_EDGE_PX = 480
