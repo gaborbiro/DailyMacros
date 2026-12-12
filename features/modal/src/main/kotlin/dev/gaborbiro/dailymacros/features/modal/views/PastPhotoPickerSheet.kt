@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,7 +35,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,9 +48,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,10 +61,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,9 +82,14 @@ import dev.gaborbiro.dailymacros.features.common.views.LocalImage
 import dev.gaborbiro.dailymacros.features.common.views.ViewPreviewContext
 import dev.gaborbiro.dailymacros.features.modal.R
 import dev.gaborbiro.dailymacros.features.modal.model.DialogHandle
+import dev.gaborbiro.dailymacros.features.modal.model.PastMealUiModel
 import dev.gaborbiro.dailymacros.features.modal.model.PastPhotoUiModel
+import kotlinx.coroutines.delay
 
-/** Search among photos of earlier meals and pick some to add to the meal being edited. */
+/**
+ * Search among photos of earlier meals and pick some to add to the meal being edited. When creating
+ * a meal, earlier meals are offered too, above the photos, to log one again as it was.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PastPhotoPickerSheet(
@@ -84,6 +99,9 @@ internal fun PastPhotoPickerSheet(
     onPreviewTapped: (String) -> Unit,
     onPreviewDismissed: () -> Unit,
     onAddTapped: () -> Unit,
+    onMealTapped: (Long) -> Unit,
+    onMealReplaceConfirmed: () -> Unit,
+    onMealReplaceCancelled: () -> Unit,
     onDismissRequested: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -100,7 +118,25 @@ internal fun PastPhotoPickerSheet(
             onPhotoToggled = onPhotoToggled,
             onPreviewTapped = onPreviewTapped,
             onAddTapped = onAddTapped,
+            onMealTapped = onMealTapped,
             onCloseTapped = onDismissRequested,
+        )
+    }
+    dialogHandle.mealPendingConfirmation?.let { meal ->
+        AlertDialog(
+            onDismissRequest = onMealReplaceCancelled,
+            title = { Text(stringResource(R.string.past_meals_replace_title)) },
+            text = { Text(stringResource(R.string.past_meals_replace_message, meal.caption)) },
+            confirmButton = {
+                TextButton(onClick = onMealReplaceConfirmed) {
+                    Text(stringResource(R.string.past_meals_replace_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onMealReplaceCancelled) {
+                    Text(stringResource(R.string.meal_details_switch_variant_cancel))
+                }
+            },
         )
     }
     dialogHandle.previewFilename?.let { filename ->
@@ -121,9 +157,17 @@ private fun PastPhotoPickerContent(
     onPhotoToggled: (String) -> Unit,
     onPreviewTapped: (String) -> Unit,
     onAddTapped: () -> Unit,
+    onMealTapped: (Long) -> Unit,
     onCloseTapped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchFocusRequester = remember { FocusRequester() }
+    if (dialogHandle.focusSearchOnOpen) {
+        LaunchedEffect(Unit) {
+            delay(100)
+            searchFocusRequester.requestFocus()
+        }
+    }
     Column(modifier = modifier.padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -137,7 +181,9 @@ private fun PastPhotoPickerContent(
             }
             Text(
                 modifier = Modifier.weight(1f),
-                text = stringResource(R.string.past_photos_title),
+                text = stringResource(
+                    if (dialogHandle.includeMeals) R.string.past_meals_and_photos_title else R.string.past_photos_title
+                ),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
@@ -159,7 +205,9 @@ private fun PastPhotoPickerContent(
         Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedTextField(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(searchFocusRequester),
             value = dialogHandle.query,
             onValueChange = onQueryChanged,
             singleLine = true,
@@ -192,10 +240,17 @@ private fun PastPhotoPickerContent(
                         .padding(top = 32.dp),
                 )
 
-                !dialogHandle.hasPastPhotos -> EmptyMessage(stringResource(R.string.past_photos_empty))
+                !dialogHandle.hasPastPhotos && !dialogHandle.hasPastMeals -> EmptyMessage(
+                    stringResource(
+                        if (dialogHandle.includeMeals) R.string.past_meals_empty else R.string.past_photos_empty
+                    )
+                )
 
-                dialogHandle.photos.isEmpty() -> EmptyMessage(
-                    stringResource(R.string.past_photos_no_matches, dialogHandle.query.text.trim())
+                dialogHandle.photos.isEmpty() && dialogHandle.meals.isEmpty() -> EmptyMessage(
+                    stringResource(
+                        if (dialogHandle.includeMeals) R.string.past_meals_no_matches else R.string.past_photos_no_matches,
+                        dialogHandle.query.text.trim(),
+                    )
                 )
 
                 else -> LazyVerticalGrid(
@@ -205,6 +260,17 @@ private fun PastPhotoPickerContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
+                    if (dialogHandle.meals.isNotEmpty()) {
+                        pastMealsSection(
+                            meals = dialogHandle.meals,
+                            // Typing a new search collapses the list again.
+                            query = dialogHandle.query.text,
+                            onMealTapped = onMealTapped,
+                        )
+                        if (dialogHandle.photos.isNotEmpty()) {
+                            sectionHeader(R.string.past_photos_section_header)
+                        }
+                    }
                     items(dialogHandle.photos, key = { it.filename }) { photo ->
                         PastPhotoTile(
                             photo = photo,
@@ -215,6 +281,111 @@ private fun PastPhotoPickerContent(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LazyGridScope.sectionHeader(textRes: Int) {
+    item(key = "header-$textRes", span = { GridItemSpan(maxLineSpan) }) {
+        Text(
+            modifier = Modifier.padding(top = 4.dp),
+            text = stringResource(textRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Full-width rows, unlike the photo tiles below them, so a meal doesn't read as a photo: tapping one
+ * logs the whole meal again. The first few show; the rest are a tap away.
+ */
+private fun LazyGridScope.pastMealsSection(
+    meals: List<PastMealUiModel>,
+    query: String,
+    onMealTapped: (Long) -> Unit,
+) {
+    sectionHeader(R.string.past_meals_section_header)
+    item(key = "meals", span = { GridItemSpan(maxLineSpan) }) {
+        var expanded by remember(query) { mutableStateOf(false) }
+        val shown = if (expanded) meals else meals.take(COLLAPSED_MEAL_COUNT)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shown.forEach { meal ->
+                PastMealRow(meal = meal, onTapped = { onMealTapped(meal.templateId) })
+            }
+            val hidden = meals.size - shown.size
+            if (hidden > 0) {
+                TextButton(onClick = { expanded = true }) {
+                    Text(pluralStringResource(R.plurals.past_meals_show_more, hidden, hidden))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PastMealRow(
+    meal: PastMealUiModel,
+    onTapped: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        onClick = onTapped,
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (meal.imageFilename != null) {
+                    LocalImage(
+                        name = meal.imageFilename,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        contentDescription = null,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Restaurant,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Text(
+                    text = meal.caption,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (meal.macrosSummary.isNotEmpty()) {
+                    Text(
+                        text = meal.macrosSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.past_meals_log_again),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -429,6 +600,8 @@ private fun EmptyMessage(text: String) {
     )
 }
 
+private const val COLLAPSED_MEAL_COUNT = 3
+
 /** Tiles are at most about 140dp wide; this keeps them sharp up to ~3.5x screen density. */
 private const val TILE_IMAGE_MAX_EDGE_PX = 480
 
@@ -455,6 +628,42 @@ private fun PastPhotoPickerPreview() {
             onPhotoToggled = {},
             onPreviewTapped = {},
             onAddTapped = {},
+            onMealTapped = {},
+            onCloseTapped = {},
+        )
+    }
+}
+
+@Preview
+@Preview(uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PastPhotoPickerWithMealsPreview() {
+    ViewPreviewContext {
+        PastPhotoPickerContent(
+            modifier = Modifier.height(640.dp),
+            dialogHandle = DialogHandle.PastPhotoPicker(
+                query = TextFieldValue("bagel"),
+                photos = listOf(
+                    PastPhotoUiModel("1", "Chicken avo bagel"),
+                    PastPhotoUiModel("2", "Plain bagel"),
+                ),
+                isLoading = false,
+                hasPastPhotos = true,
+                maxSelectable = 5,
+                includeMeals = true,
+                hasPastMeals = true,
+                meals = listOf(
+                    PastMealUiModel(1, "Cucumber and smoked salmon bagel", "520 kcal · P 28g · C 55g · F 19g", "3"),
+                    PastMealUiModel(2, "Avocado bagel sandwich", "610 kcal · P 14g · C 62g · F 31g", null),
+                    PastMealUiModel(3, "Plain bagel", "", "2"),
+                    PastMealUiModel(4, "Bagel with home made turkey", "480 kcal", null),
+                ),
+            ),
+            onQueryChanged = {},
+            onPhotoToggled = {},
+            onPreviewTapped = {},
+            onAddTapped = {},
+            onMealTapped = {},
             onCloseTapped = {},
         )
     }
@@ -476,6 +685,7 @@ private fun PastPhotoPickerNoMatchesPreview() {
             onPhotoToggled = {},
             onPreviewTapped = {},
             onAddTapped = {},
+            onMealTapped = {},
             onCloseTapped = {},
         )
     }

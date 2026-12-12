@@ -288,6 +288,7 @@ class ModalActivity : AppCompatActivity() {
                 onAddImageViaCameraTapped = viewModel::onAddImageViaCameraTapped,
                 onAddImageViaPickerTapped = viewModel::onAddImageViaPickerTapped,
                 onAddImageFromPastTapped = viewModel::onAddImageFromPastTapped,
+                onFindPastMealTapped = viewModel::onFindPastMealTapped,
                 onDismissRequested = onDismissRequested,
                 onImagesInfoButtonTapped = viewModel::onImagesInfoButtonTapped,
                 onRunAIButtonTapped = viewModel::onRunAIButtonTapped,
@@ -327,6 +328,9 @@ class ModalActivity : AppCompatActivity() {
                 onPreviewTapped = viewModel::onPastPhotoPreviewTapped,
                 onPreviewDismissed = viewModel::onPastPhotoPreviewDismissed,
                 onAddTapped = viewModel::onPastPhotosConfirmed,
+                onMealTapped = viewModel::onPastMealTapped,
+                onMealReplaceConfirmed = viewModel::onPastMealReplaceConfirmed,
+                onMealReplaceCancelled = viewModel::onPastMealReplaceCancelled,
                 onDismissRequested = viewModel::onPastPhotoPickerDismissed,
             )
 

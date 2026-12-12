@@ -141,6 +141,18 @@ sealed class DialogHandle {
         val maxSelectable: Int,
         /** The photo opened full screen, or null when none is. */
         val previewFilename: String? = null,
+        /**
+         * Whether earlier meals are offered too, to log one again as it was. Only when creating a
+         * meal: an existing meal can only borrow photos.
+         */
+        val includeMeals: Boolean = false,
+        /** Matches for [query], best first. Empty unless [includeMeals]. */
+        val meals: List<PastMealUiModel> = emptyList(),
+        val hasPastMeals: Boolean = false,
+        /** Opened to look up a meal rather than to add a photo: the search field takes focus. */
+        val focusSearchOnOpen: Boolean = false,
+        /** A meal tapped while the new meal already has content: asks before replacing it. */
+        val mealPendingConfirmation: PastMealUiModel? = null,
     ) : DialogHandle()
 
     data class ConfirmSwitchTemplateDialog(

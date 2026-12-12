@@ -74,6 +74,20 @@
     <string name="modal_content_image_info_cd">Info</string>
     <string name="modal_content_image_past_photos_cd">Reuse a photo from an earlier meal</string>
     <string name="past_photos_title">Past photos</string>
+    <string name="past_meals_and_photos_title">Past meals</string>
+    <string name="past_meals_section_header">Meals · tap to log again</string>
+    <string name="past_photos_section_header">Photos · tap to add to this meal</string>
+    <string name="past_meals_log_again">Log again</string>
+    <plurals name="past_meals_show_more">
+        <item quantity="one">Show 1 more meal</item>
+        <item quantity="other">Show %d more meals</item>
+    </plurals>
+    <string name="past_meals_empty">No meals yet. Meals you log will show up here to log again.</string>
+    <string name="past_meals_no_matches">No past meals match \"%s\"</string>
+    <string name="past_meals_replace_title">Log this meal instead?</string>
+    <string name="past_meals_replace_message">This logs \"%s\" again, now, and discards what you entered for this meal.</string>
+    <string name="past_meals_replace_confirm">Log it instead</string>
+    <string name="meal_details_find_past_meal_link">Had this before? Find a past meal</string>
     <string name="past_photos_search_hint">Search by meal, e.g. soy milk</string>
     <string name="past_photos_close_cd">Close</string>
     <string name="past_photos_clear_search_cd">Clear search</string>
