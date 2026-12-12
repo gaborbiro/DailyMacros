@@ -51,7 +51,7 @@ private fun Nutrients.toSummary(): String = listOfNotNull(
  * description; meals whose title has every word come first, then the most recently logged.
  */
 fun filterPastMeals(meals: List<PastMeal>, query: String): List<PastMeal> {
-    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = searchWords(query)
     return meals
         .filter { meal -> words.all { it in meal.searchText } }
         .sortedWith(

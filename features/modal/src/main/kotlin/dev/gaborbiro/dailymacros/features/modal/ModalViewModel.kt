@@ -278,12 +278,7 @@ class ModalViewModel @Inject constructor(
 
     fun onImagesShared(uris: List<Uri>) {
         runSafely("Couldn't process the shared images") {
-            val existingCount = when (val root = _uiState.value.rootDialog) {
-                is DialogHandle.RecordDetailsDialog.Edit -> root.imageFilenames.size
-                is DialogHandle.RecordDetailsDialog.View -> if (root.isEditing) root.imageFilenames.size else 0
-                else -> 0
-            }
-            if (existingCount + uris.size > MAX_IMAGES) {
+            if (existingImageCount() + uris.size > MAX_IMAGES) {
                 _uiUpdates.emit(ModalUiUpdates.ShowToast("Too many images selected. Maximum $MAX_IMAGES total."))
                 return@runSafely
             }

@@ -34,6 +34,10 @@ internal fun List<PhotoUsage>.toPastPhoto(filename: String): PastPhoto {
     )
 }
 
+/** The lowercased words of a search query; a blank query has none, and matches everything. */
+internal fun searchWords(query: String): List<String> =
+    query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
 /**
  * The photos matching [query], best first.
  *
@@ -47,7 +51,7 @@ fun filterPastPhotos(
     query: String,
     excludedFilenames: Collection<String>,
 ): List<PastPhoto> {
-    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = searchWords(query)
     return photos
         .asSequence()
         .filter { it.filename !in excludedFilenames }
