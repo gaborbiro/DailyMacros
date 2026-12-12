@@ -92,5 +92,6 @@ class RepeatRecordUseCaseTest {
         ) = Unit
         override suspend fun addQuickPickOverride(templateId: Long, type: Template.QuickPickOverride) = Unit
         override suspend fun removeQuickPickOverride(templateId: Long) = Unit
+        override suspend fun deleteImageIfUnused(imageFilename: String): Boolean = false
     }
 }

@@ -127,6 +127,32 @@ sealed class DialogHandle {
 
     data class ImageInput(val type: ImageInputType) : DialogHandle()
 
+    /** Search among photos of earlier meals, to add them to the meal being edited without retaking them. */
+    data class PastPhotoPicker(
+        val query: TextFieldValue = TextFieldValue(),
+        /** Meals matching [query], best first, each with the photos still to be added from it. */
+        val meals: List<PastMealUiModel> = emptyList(),
+        val isLoading: Boolean = true,
+        /** Whether there are any past meals at all, to tell an empty history from a search with no hits. */
+        val hasPastMeals: Boolean = false,
+        /** In the order they were picked, which is the order they are added in. */
+        val selectedFilenames: List<String> = emptyList(),
+        /** Photos the meal still has room for. */
+        val maxSelectable: Int,
+        /** The photo opened full screen, or null when none is. */
+        val previewFilename: String? = null,
+        /**
+         * Whether a meal can be opened, to look at it and log it again in place of the new one.
+         * Only when creating a meal: an existing meal can only borrow photos.
+         */
+        val canOpenMeals: Boolean = false,
+    ) : DialogHandle()
+
+    /** Log meal again from a past meal opened in the picker, while a new meal with content waits. */
+    data class ConfirmReplaceDraftDialog(
+        val mealTitle: String,
+    ) : DialogHandle()
+
     data class ConfirmSwitchTemplateDialog(
         val pendingTemplateId: Long,
     ) : DialogHandle()

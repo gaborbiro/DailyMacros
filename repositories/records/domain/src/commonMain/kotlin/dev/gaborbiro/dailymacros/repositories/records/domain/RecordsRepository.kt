@@ -76,4 +76,12 @@ interface RecordsRepository {
     suspend fun addQuickPickOverride(templateId: Long, type: Template.QuickPickOverride)
 
     suspend fun removeQuickPickOverride(templateId: Long)
+
+    /**
+     * Deletes the photo file unless a meal still uses it. Photos can be shared between meals, so
+     * this is the only safe way to throw away a photo that may have been reused.
+     *
+     * @return whether the file was deleted
+     */
+    suspend fun deleteImageIfUnused(imageFilename: String): Boolean
 }

@@ -86,6 +86,7 @@ internal class FakeRecordsRepository(private val records: List<Record> = emptyLi
     ) = error("unused")
     override suspend fun addQuickPickOverride(templateId: Long, type: Template.QuickPickOverride) = error("unused")
     override suspend fun removeQuickPickOverride(templateId: Long) = error("unused")
+    override suspend fun deleteImageIfUnused(imageFilename: String): Boolean = error("unused")
 }
 
 /** Only the diary day start is read by the meal reminder use cases. */

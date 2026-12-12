@@ -252,7 +252,7 @@ class RecordsRepositoryImpl @Inject constructor(
         templatesDAO.deleteQuickPickOverride(templateId)
     }
 
-    private suspend fun deleteImageIfUnused(imageFilename: String): Boolean {
+    override suspend fun deleteImageIfUnused(imageFilename: String): Boolean {
         val refs = templatesDAO.countTemplatesByImage(imageFilename)
         if (refs == 0) {
             imageStore.delete(imageFilename)

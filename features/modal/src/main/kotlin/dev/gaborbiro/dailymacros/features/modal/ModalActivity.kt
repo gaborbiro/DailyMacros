@@ -45,6 +45,8 @@ import dev.gaborbiro.dailymacros.features.modal.model.ModalUiUpdates
 import dev.gaborbiro.dailymacros.features.modal.model.ModalUiUpdates.ShareImage
 import dev.gaborbiro.dailymacros.features.modal.views.EditTimestampBottomSheet
 import dev.gaborbiro.dailymacros.features.modal.views.ImageDialog
+import dev.gaborbiro.dailymacros.features.modal.views.PastPhotoPickerSheet
+import dev.gaborbiro.dailymacros.features.modal.views.ConfirmReplaceDraftDialog
 import dev.gaborbiro.dailymacros.features.modal.views.ConfirmSwitchTemplateDialog
 import dev.gaborbiro.dailymacros.features.modal.views.QuickPickWidgetConfirmDialog
 import dev.gaborbiro.dailymacros.features.modal.views.RecordDetailsDialog
@@ -286,6 +288,7 @@ class ModalActivity : AppCompatActivity() {
                 onImageMoveRightTapped = viewModel::onImageMoveRightTapped,
                 onAddImageViaCameraTapped = viewModel::onAddImageViaCameraTapped,
                 onAddImageViaPickerTapped = viewModel::onAddImageViaPickerTapped,
+                onAddImageFromPastTapped = viewModel::onAddImageFromPastTapped,
                 onDismissRequested = onDismissRequested,
                 onImagesInfoButtonTapped = viewModel::onImagesInfoButtonTapped,
                 onRunAIButtonTapped = viewModel::onRunAIButtonTapped,
@@ -306,6 +309,12 @@ class ModalActivity : AppCompatActivity() {
                 onDismissRequested = onDismissRequested,
             )
 
+            is DialogHandle.ConfirmReplaceDraftDialog -> ConfirmReplaceDraftDialog(
+                mealTitle = dialogHandle.mealTitle,
+                onConfirm = viewModel::onConfirmReplaceDraft,
+                onDismiss = onDismissRequested,
+            )
+
             is DialogHandle.ConfirmSwitchTemplateDialog -> ConfirmSwitchTemplateDialog(
                 onConfirm = viewModel::onConfirmSwitchTemplateDespiteEdits,
                 onDismiss = onDismissRequested,
@@ -316,6 +325,17 @@ class ModalActivity : AppCompatActivity() {
                 onDismissRequested = onDismissRequested,
                 onImageDownloadTapped = viewModel::onImageDownloadTapped,
                 photoExportInProgress = photoExportInProgress,
+            )
+
+            is DialogHandle.PastPhotoPicker -> PastPhotoPickerSheet(
+                dialogHandle = dialogHandle,
+                onQueryChanged = viewModel::onPastPhotoQueryChanged,
+                onPhotoToggled = viewModel::onPastPhotoToggled,
+                onPreviewTapped = viewModel::onPastPhotoPreviewTapped,
+                onPreviewDismissed = viewModel::onPastPhotoPreviewDismissed,
+                onAddTapped = viewModel::onPastPhotosConfirmed,
+                onMealOpened = viewModel::onPastMealOpened,
+                onDismissRequested = viewModel::onPastPhotoPickerDismissed,
             )
 
             is DialogHandle.ImageInput -> {
