@@ -1,14 +1,79 @@
 name: Release
 
+# Started by hand: Actions → Release → Run workflow (on master). Nobody types a version number:
+# 1. prepare: works out the next version from the published v* tags (the next patch or minor), sets
+#    baseVersion in app/build.gradle.kts and commits "Release x.y.z" to master with the workflow's own
+#    token (which starts no other workflow). A baseVersion already above every tag is used as it is: one
+#    set by hand (a major version such as 2.0.0), or a run that failed after its commit.
+# 2. release: on that commit, tests, builds the signed AAB, publishes GitHub Release v<version> (tagging
+#    that commit) and uploads it to the Play internal track. If it fails, use "Re-run failed jobs": it keeps
+#    the version prepare chose.
+# The versionCode is the commit count (app/build.gradle.kts), so the release commit raises it too.
 on:
-  push:
-    branches: [ "release" ]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release master as'
+        type: choice
+        options:
+          - the next patch version
+          - the next minor version
+        default: the next patch version
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the commit that sets the release version
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every v* tag
+
+      - name: Set the release version on master
+        id: version
+        env:
+          LEVEL: ${{ inputs.release == 'the next minor version' && 'minor' || 'patch' }}
+        run: |
+          FILE=app/build.gradle.kts
+          BEFORE=$(sed -n 's/^private val baseVersion = "\([0-9.]*\)"$/\1/p' "$FILE")
+          if ! [[ "$BEFORE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Could not read a three-part baseVersion from $FILE."; exit 1; fi
+          HIGHEST=$(git tag -l 'v*' | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -V | tail -1)
+          if [ -z "$HIGHEST" ] || [ "$(printf '%s\n%s\n' "$HIGHEST" "$BEFORE" | sort -V | tail -1)" != "$HIGHEST" ]; then
+            VERSION=$BEFORE # above every release: set by hand, or a release that failed after its commit
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "$HIGHEST"
+            if [ "$LEVEL" = minor ]; then VERSION="$MAJOR.$((MINOR + 1)).0"; else VERSION="$MAJOR.$MINOR.$((PATCH + 1))"; fi
+          fi
+          echo "master's baseVersion: $BEFORE. Highest release: ${HIGHEST:-none}. Releasing: $VERSION"
+          if [ "$VERSION" != "$BEFORE" ]; then
+            sed -i "s/^private val baseVersion = \"$BEFORE\"$/private val baseVersion = \"$VERSION\"/" "$FILE"
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add "$FILE"
+            git commit -m "Release $VERSION" -m "Set by the Release workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            if ! git push origin HEAD:refs/heads/master; then
+              echo "::error title=Master changed::Someone pushed to master while this run was choosing the version, so nothing was released. Run it again."
+              exit 1
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: prepare
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # the GitHub Release and its tag
 
     steps:
     # Fails in seconds rather than after a full build: a release must carry the Shake key
@@ -24,9 +89,22 @@ jobs:
 
     - uses: actions/checkout@v4
       with:
+        ref: ${{ needs.prepare.outputs.commit }}
         # Full history so `git rev-list --count HEAD` (the versionCode source) is accurate;
         # a shallow clone would report 1.
         fetch-depth: 0
+
+    # A published version is never replaced: its tag must not exist, or must already be this commit (a re-run).
+    - name: Check the version is new
+      env:
+        VERSION: ${{ needs.prepare.outputs.version }}
+        COMMIT: ${{ needs.prepare.outputs.commit }}
+      run: |
+        TAGGED=$(git rev-list -n 1 "refs/tags/v$VERSION" 2>/dev/null || true)
+        if [ -n "$TAGGED" ] && [ "$TAGGED" != "$COMMIT" ]; then
+          echo "::error title=Version already released::v$VERSION is already a release of another commit ($TAGGED). Nothing was built or uploaded."
+          exit 1
+        fi
 
     - name: Set up JDK 17
       uses: actions/setup-java@v4
@@ -59,27 +137,29 @@ jobs:
       run: ./gradlew bundleRelease
 
     # ── Collect artifacts ──────────────────────────────────────
-    # Tag matches app/build.gradle.kts (appVersionName); Gradle writes app/build/release-version-name.txt
+    # Gradle writes app/build/release-version-name.txt from baseVersion; it must be what prepare chose.
     - name: Collect release artifacts
+      env:
+        EXPECTED: ${{ needs.prepare.outputs.version }}
       run: |
         VERSION=$(cat app/build/release-version-name.txt | tr -d ' \r\n\t')
-        if [ -z "$VERSION" ]; then
-          echo "Missing app/build/release-version-name.txt (bundleRelease should run writeAppReleaseVersionNameFile)" >&2
+        if [ "$VERSION" != "$EXPECTED" ]; then
+          echo "::error::The build says version '$VERSION', expected $EXPECTED. Nothing was released."
           exit 1
         fi
-        echo "APP_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
         mkdir -p release-artifacts
-        cp app/build/outputs/bundle/release/DailyMacros-*.aab release-artifacts/ 2>/dev/null || true
+        cp app/build/outputs/bundle/release/DailyMacros-*.aab release-artifacts/
         ls -lh release-artifacts/
 
     # ── GitHub Release ─────────────────────────────────────────
-
     - name: Create GitHub Release
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: v${{ env.APP_VERSION_NAME }}
-        name: v${{ env.APP_VERSION_NAME }}
+        tag_name: v${{ needs.prepare.outputs.version }}
+        name: v${{ needs.prepare.outputs.version }}
+        target_commitish: ${{ needs.prepare.outputs.commit }}
         draft: false
+        make_latest: true
         generate_release_notes: true
         files: release-artifacts/*
       env:

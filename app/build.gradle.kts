@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.firebase.crashlytics)
 }
 
-// Bump here; release CI tags v{baseVersion}, read from app/build/release-version-name.txt (writeAppReleaseVersionNameFile).
+// Set by the Release workflow (.github/workflows/release.yml), which tags v{baseVersion}; edit by hand only for a major version.
 private val baseVersion = "1.14.1"
 
 android {

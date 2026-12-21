@@ -76,7 +76,7 @@
 - [ ] Play Store listing text, screenshots, feature graphic uploaded
 - [ ] Subscription product created in Play Console with free trial configured
 - [ ] Play Billing integrated and gating AI queries
-- [ ] Raise `baseVersion` in `app/build.gradle.kts` (versionCode is the git commit count)
+- [ ] Actions → Release → Run workflow (sets the version, tags it, uploads to the internal track)
 - [ ] Build signed AAB (Android Studio → Build → Generate Signed App Bundle → production key → release)
 - [ ] Upload AAB to Play Console → Internal testing → promote to production
 - [ ] Merge to `release` branch → CI creates Git tag + GitHub Release
