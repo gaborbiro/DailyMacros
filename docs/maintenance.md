@@ -2,8 +2,7 @@
 
 ## Building, Signing and Shipping
 
-- Bump `appVersionName` and `appVersionCode` in `app/build.gradle.kts` (release CI uses the same values for Git tag `v{versionName}`)
-- Merging to the `release` branch creates the Git tag and GitHub Release in CI (see the [release workflow](../.github/workflows/release.yml))
+- Actions → **Release** → Run workflow on master, choosing the next patch or minor version. It sets `baseVersion` in `app/build.gradle.kts`, commits "Release x.y.z", creates the Git tag and GitHub Release `v{version}` and uploads to the Play internal track (see the [release workflow](../.github/workflows/release.yml)). The versionCode is the git commit count and needs no edit. The full ceremony is in `CLAUDE.md`, "CI/CD and releases".
 
 ```sh
 ./gradlew versionCatalogUpdate

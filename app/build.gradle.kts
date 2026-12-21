@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.firebase.crashlytics)
 }
 
-// Bump here; GitHub release tag v{versionName} uses :app:printAppReleaseVersionName in CI.
+// Set by the Release workflow (.github/workflows/release.yml), which tags v{baseVersion}; edit by hand only for a major version.
 private val baseVersion = "1.14.1"
 
 android {
@@ -140,7 +140,7 @@ private fun localProperty(name: String): Provider<String> =
         .filter { it.isNotBlank() }
 
 
-// Single source of truth for versionCode: release gets the CI run number so Play Store
+// Single source of truth for versionCode: release gets the git commit count so Play Store
 // uploads always increase; every other build type gets Int.MAX_VALUE so debug/qa installs
 // from CI and laptop never collide and always win over whatever is already installed.
 // versionName mirrors that: release keeps just the plain version (what Play Console/users
@@ -253,7 +253,7 @@ dependencies {
 /** CI reads `app/build/release-version-name.txt` for the GitHub release tag `v{versionName}`. */
 tasks.register("writeAppReleaseVersionNameFile") {
     group = "versioning"
-    description = "Writes build/release-version-name.txt from appVersionName (for GitHub Actions)"
+    description = "Writes build/release-version-name.txt from baseVersion (for GitHub Actions)"
     val out = layout.buildDirectory.file("release-version-name.txt")
     outputs.file(out)
     doLast {
