@@ -10,6 +10,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.components.SingletonComponent
+import dev.gaborbiro.dailymacros.core.analytics.AnalyticsLogger
 import dev.gaborbiro.dailymacros.core.featureflags.FeatureFlagStore
 import dev.gaborbiro.dailymacros.feedback.ShakeFeedback
 import dev.gaborbiro.dailymacros.features.shared.healthconnect.HealthConnectSyncCoordinator
@@ -38,6 +39,7 @@ interface AppBootstrapEntryPoint {
     fun pendingDriveSyncInfoStore(): PendingDriveSyncInfoStore
     fun appPrefs(): AppPrefs
     fun featureFlagStore(): FeatureFlagStore
+    fun analyticsLogger(): AnalyticsLogger
 }
 
 @HiltAndroidApp
@@ -75,11 +77,16 @@ class App : Application(), Configuration.Provider {
             bootstrap.settingsRepository().setLastSyncedEpochMs(epochMs)
             bootstrap.settingsRepository().setAutoSyncErrorStatus(null)
         }
+        val clientId = bootstrap.appPrefs().clientId
+        // Here rather than in an Activity, so crashes in processes that never reach MainActivity
+        // (ModalActivity from widgets/share sheet, a restored third-party screen such as Shake's)
+        // still carry the client ID.
+        bootstrap.analyticsLogger().setUserId(clientId)
         // Early, per Shake's guidance, so it also covers launches that go straight to
         // ModalActivity (widgets, share sheet) without passing through MainActivity.
         ShakeFeedback.bind(
             application = this,
-            clientId = bootstrap.appPrefs().clientId,
+            clientId = clientId,
             enabled = bootstrap.featureFlagStore().observe(FeatureFlagStore.Key.SHAKE_ENABLED),
         )
         bootstrap.widgetAutoReloader().start()

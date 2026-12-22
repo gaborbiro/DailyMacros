@@ -155,7 +155,6 @@ class MainActivity : ComponentActivity() {
             appPrefs.hasCompletedOnboarding = true
         }
 
-        analyticsLogger.setUserId(appPrefs.clientId)
         lifecycleScope.launch {
             requestStatusRepository.deleteStale()
         }

@@ -22,7 +22,7 @@ class AppPrefs @Inject constructor(
     private val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
 
     // Separate, backup-excluded file: the client ID identifies *this install* for analytics
-    // (see MainActivity's analyticsLogger.setUserId call), the AI proxy and Remote Config.
+    // (see App.onCreate's analyticsLogger.setUserId call), the AI proxy and Remote Config.
     // It must never travel via OS auto-backup, device transfer, or the in-app Drive/local
     // backup - restoring it onto a different install would make analytics think a fresh
     // install is a continuation of the old one. Kept separate from repositories/settings' local_only_prefs since that
