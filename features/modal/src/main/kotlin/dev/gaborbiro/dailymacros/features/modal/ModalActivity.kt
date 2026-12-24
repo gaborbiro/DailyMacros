@@ -1,7 +1,6 @@
 package dev.gaborbiro.dailymacros.features.modal
 
 import android.Manifest
-import android.app.ComponentCaller
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Intent
@@ -183,8 +182,12 @@ class ModalActivity : AppCompatActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent, caller: ComponentCaller) {
-        super.onNewIntent(intent, caller)
+    // The (Intent, ComponentCaller) overload only exists from API 34 (minSdk is 31), so overriding
+    // it left shares to a running instance ignored on Android 12-13.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dismissPendingNotification(intent)
         getImagesFromIntent(intent).takeIf { it.isNotEmpty() }
             ?.let {
                 viewModel.onImagesShared(it)
