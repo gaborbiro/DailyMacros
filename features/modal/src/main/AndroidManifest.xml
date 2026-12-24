@@ -12,11 +12,18 @@
     </queries>
 
     <application>
+        <!--
+           singleTask, not singleTop: a share from another app (SEND / SEND_MULTIPLE) starts this
+           Activity from the sharing app's task, where singleTop would only reuse an instance on top
+           of that same task. That made a second instance with its own ViewModel and its own dialog
+           stacked beside the meal draft already open in the app's task. With singleTask the share
+           is routed to the existing instance's onNewIntent and its open dialog gets the photos.
+        -->
         <activity
             android:name=".ModalActivity"
             android:configChanges="orientation|screenSize"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.Transparent"
             android:windowSoftInputMode="adjustResize">
 
